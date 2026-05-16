@@ -1,0 +1,366 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Thinking Reader</title>
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; }
+  body { font-family: system-ui, sans-serif; background: #0d1117; color: #e6edf3; min-height: 100vh; }
+  .header { background: #161b22; border-bottom: 1px solid #30363d; padding: 12px 20px; display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+  .header h1 { font-size: 1.1rem; font-weight: 600; }
+  .tabs { display: flex; gap: 4px; }
+  .tab { padding: 6px 16px; border-radius: 6px; cursor: pointer; font-size: .9rem; color: #8b949e; border: 1px solid transparent; }
+  .tab:hover { color: #e6edf3; background: #21262d; }
+  .tab.active { color: #e6edf3; background: #21262d; border-color: #30363d; }
+  .status { margin-left: auto; font-size: .8rem; color: #3fb950; }
+  .status.off { color: #f85149; }
+  .container { max-width: 900px; margin: 0 auto; padding: 20px; }
+  .stats { font-size: .8rem; color: #8b949e; margin-bottom: 16px; }
+
+  /* Live */
+  #live .block { background: #161b22; border: 1px solid #30363d; border-radius: 8px; padding: 16px; margin-bottom: 12px; animation: fadeIn .3s; }
+  #live .block .meta { font-size: .75rem; color: #8b949e; margin-bottom: 8px; display: flex; gap: 12px; }
+  #live .block .meta .model { color: #d2a8ff; }
+  #live .block .text { font-size: .85rem; line-height: 1.6; white-space: pre-wrap; word-break: break-word; color: #c9d1d9; }
+  #live .empty { text-align: center; color: #484f58; margin-top: 80px; font-size: .9rem; }
+  @keyframes fadeIn { from { opacity:0; transform:translateY(8px); } to { opacity:1; transform:translateY(0); } }
+
+  /* Filters */
+  .filters { display: flex; gap: 12px; margin-bottom: 16px; flex-wrap: wrap; align-items: center; }
+  .filters select, .filters input { background: #161b22; border: 1px solid #30363d; color: #e6edf3; padding: 6px 12px; border-radius: 6px; font-size: .85rem; }
+  .filters label { font-size: .8rem; color: #8b949e; }
+  .filters .count { font-size: .8rem; color: #8b949e; margin-left: auto; }
+
+  /* History table */
+  #history table { width: 100%; border-collapse: collapse; }
+  #history th, #history td { text-align: left; padding: 10px 14px; border-bottom: 1px solid #21262d; }
+  #history th { color: #8b949e; font-size: .8rem; font-weight: 500; text-transform: uppercase; letter-spacing: .05em; }
+  #history td { font-size: .9rem; }
+  #history tr:hover td { background: #161b22; }
+  .date-link { color: #58a6ff; text-decoration: none; font-weight: 500; cursor: pointer; }
+  .date-link:hover { text-decoration: underline; }
+  .model-badge { display: inline-block; padding: 2px 8px; border-radius: 10px; font-size: .75rem; margin: 1px 2px; }
+  .model-badge.opus-4-6 { background: #1f3a2d; color: #3fb950; }
+  .model-badge.opus-4-7 { background: #2d1f3a; color: #d2a8ff; }
+  .model-badge.haiku { background: #3a2d1f; color: #f0b050; }
+  .model-badge.other { background: #21262d; color: #8b949e; }
+  .count-col { color: #d2a8ff; font-weight: 500; }
+
+  /* Date detail */
+  #detail .back { color: #58a6ff; text-decoration: none; font-size: .9rem; display: inline-block; margin-bottom: 16px; cursor: pointer; }
+  #detail .day-title { font-size: 1.2rem; margin-bottom: 16px; }
+  #detail .block { background: #161b22; border: 1px solid #30363d; border-radius: 8px; padding: 16px; margin-bottom: 12px; }
+  #detail .block .meta { font-size: .75rem; color: #8b949e; margin-bottom: 8px; display: flex; gap: 12px; }
+  #detail .block .meta .model { color: #d2a8ff; }
+  #detail .block .text { font-size: .85rem; line-height: 1.6; white-space: pre-wrap; word-break: break-word; color: #c9d1d9; }
+
+  /* Data tab */
+  #data .toolbar { display: flex; gap: 12px; margin-bottom: 16px; align-items: center; flex-wrap: wrap; }
+  #data .toolbar button { background: #21262d; color: #e6edf3; border: 1px solid #30363d; padding: 6px 14px; border-radius: 6px; cursor: pointer; font-size: .85rem; }
+  #data .toolbar button:hover { background: #30363d; }
+  #data .toolbar .info { font-size: .8rem; color: #8b949e; margin-left: auto; }
+  #data .json-table { width: 100%; border-collapse: collapse; font-size: .8rem; }
+  #data .json-table th, #data .json-table td { text-align: left; padding: 6px 10px; border-bottom: 1px solid #21262d; }
+  #data .json-table th { color: #8b949e; font-weight: 500; position: sticky; top: 0; background: #0d1117; }
+  #data .json-table td { max-width: 400px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #data .json-table tr:hover td { background: #161b22; white-space: normal; }
+  #data .json-table .td-model { color: #d2a8ff; }
+  #data .json-table .td-date { color: #58a6ff; }
+  #data .data-filters { display: flex; gap: 12px; margin-bottom: 12px; flex-wrap: wrap; align-items: center; }
+  #data .data-filters select, #data .data-filters input { background: #161b22; border: 1px solid #30363d; color: #e6edf3; padding: 4px 10px; border-radius: 6px; font-size: .8rem; }
+
+  .hidden { display: none; }
+</style>
+</head>
+<body>
+  <div class="header">
+    <h1>Thinking Reader</h1>
+    <div class="tabs">
+      <div class="tab active" data-tab="live">Live</div>
+      <div class="tab" data-tab="history">Archive</div>
+      <div class="tab" data-tab="data">Data</div>
+    </div>
+    <div class="status off" id="ws-status">disconnected</div>
+  </div>
+
+  <!-- LIVE -->
+  <div class="container" id="live">
+    <div class="empty" id="live-empty">Очікую думки... Почни розмову з Claude Code.</div>
+    <div id="live-blocks"></div>
+  </div>
+
+  <!-- HISTORY / ARCHIVE -->
+  <div class="container hidden" id="history">
+    <div class="stats" id="archive-stats"></div>
+    <div class="filters">
+      <label>Модель:
+        <select id="filter-model"><option value="">Всі</option></select>
+      </label>
+      <label>Від: <input type="date" id="filter-from"></label>
+      <label>До: <input type="date" id="filter-to"></label>
+      <span class="count" id="filter-count"></span>
+    </div>
+    <table>
+      <thead><tr><th>Дата</th><th>Думок</th><th>Модель</th></tr></thead>
+      <tbody id="history-body"></tbody>
+    </table>
+  </div>
+
+  <!-- DATE DETAIL -->
+  <div class="container hidden" id="detail">
+    <a class="back" id="back-btn">&larr; Назад до архіву</a>
+    <div class="day-title" id="detail-title"></div>
+    <div class="filters">
+      <label>Модель:
+        <select id="detail-filter-model"><option value="">Всі</option></select>
+      </label>
+      <span class="count" id="detail-count"></span>
+    </div>
+    <div id="detail-blocks"></div>
+  </div>
+
+  <!-- DATA / RAW ARCHIVE -->
+  <div class="container hidden" id="data">
+    <div class="toolbar">
+      <button id="btn-download">Завантажити JSON</button>
+      <button id="btn-rebuild">Перебудувати архів</button>
+      <span class="info" id="data-info"></span>
+    </div>
+    <div class="data-filters">
+      <label>Модель: <select id="data-filter-model"><option value="">Всі</option></select></label>
+      <label>Від: <input type="date" id="data-filter-from"></label>
+      <label>До: <input type="date" id="data-filter-to"></label>
+      <label>Пошук: <input type="text" id="data-filter-search" placeholder="текст в думках..."></label>
+      <span id="data-filter-count" style="font-size:.8rem;color:#8b949e;margin-left:auto;"></span>
+    </div>
+    <div style="max-height:70vh;overflow:auto;">
+      <table class="json-table">
+        <thead><tr><th>#</th><th>Дата</th><th>Час</th><th>Модель</th><th>Сесія</th><th>Думка</th></tr></thead>
+        <tbody id="data-body"></tbody>
+      </table>
+    </div>
+  </div>
+
+<script>
+const liveBl = document.getElementById('live-blocks');
+const liveEmpty = document.getElementById('live-empty');
+const histBody = document.getElementById('history-body');
+const detailBl = document.getElementById('detail-blocks');
+const wsStatus = document.getElementById('ws-status');
+const tabs = document.querySelectorAll('.tab');
+const panels = { live: document.getElementById('live'), history: document.getElementById('history'), detail: document.getElementById('detail'), data: document.getElementById('data') };
+
+let historyData = [];
+let currentDateBlocks = [];
+
+// --- Tabs ---
+function showPanel(name) {
+  Object.values(panels).forEach(p => p.classList.add('hidden'));
+  panels[name].classList.remove('hidden');
+  tabs.forEach(t => t.classList.toggle('active', t.dataset.tab === name || (name === 'detail' && t.dataset.tab === 'history')));
+  if (name === 'history') loadHistory();
+  if (name === 'data') loadData();
+}
+tabs.forEach(t => t.addEventListener('click', () => showPanel(t.dataset.tab)));
+
+// --- Live WebSocket ---
+let ws;
+function connectWS() {
+  ws = new WebSocket('ws://' + location.host);
+  ws.onopen = () => { wsStatus.textContent = 'live'; wsStatus.className = 'status'; };
+  ws.onclose = () => { wsStatus.textContent = 'disconnected'; wsStatus.className = 'status off'; setTimeout(connectWS, 3000); };
+  ws.onmessage = (e) => {
+    const data = JSON.parse(e.data);
+    if (data.type === 'new' && data.blocks) {
+      liveEmpty.style.display = 'none';
+      data.blocks.forEach(b => addLiveBlock(b));
+    }
+  };
+}
+connectWS();
+
+function addLiveBlock(b) {
+  const div = document.createElement('div');
+  div.className = 'block';
+  const time = new Date(b.timestamp).toLocaleTimeString('uk-UA');
+  div.innerHTML = `<div class="meta"><span>${time}</span><span class="model">${esc(b.model)}</span></div><div class="text">${esc(b.thinking)}</div>`;
+  liveBl.prepend(div);
+  while (liveBl.children.length > 50) liveBl.lastChild.remove();
+}
+
+fetch('/api/live').then(r => r.json()).then(blocks => {
+  if (blocks.length) { liveEmpty.style.display = 'none'; blocks.forEach(b => addLiveBlock(b)); }
+});
+
+// --- History / Archive ---
+async function loadHistory() {
+  const [history, stats] = await Promise.all([
+    fetch('/api/history').then(r => r.json()),
+    fetch('/api/stats').then(r => r.json()),
+  ]);
+  historyData = history;
+
+  document.getElementById('archive-stats').textContent =
+    `Всього: ${stats.total} думок · ${stats.daysCount} днів · ${stats.dateRange[0]} — ${stats.dateRange[1]}`;
+
+  // Заповнити фільтр моделей
+  const modelSel = document.getElementById('filter-model');
+  const currentVal = modelSel.value;
+  modelSel.innerHTML = '<option value="">Всі</option>';
+  stats.models.forEach(m => {
+    const opt = document.createElement('option');
+    opt.value = m; opt.textContent = m;
+    modelSel.appendChild(opt);
+  });
+  modelSel.value = currentVal;
+
+  renderHistory();
+}
+
+function renderHistory() {
+  const modelFilter = document.getElementById('filter-model').value;
+  const fromDate = document.getElementById('filter-from').value;
+  const toDate = document.getElementById('filter-to').value;
+
+  let filtered = historyData;
+  if (modelFilter) filtered = filtered.filter(r => r.models.includes(modelFilter));
+  if (fromDate) filtered = filtered.filter(r => r.date >= fromDate);
+  if (toDate) filtered = filtered.filter(r => r.date <= toDate);
+
+  const totalBlocks = filtered.reduce((s, r) => s + r.count, 0);
+  document.getElementById('filter-count').textContent = `${totalBlocks} думок за ${filtered.length} днів`;
+
+  histBody.innerHTML = filtered.map(r =>
+    `<tr><td><span class="date-link" data-date="${r.date}">${formatDate(r.date)}</span></td><td class="count-col">${r.count}</td><td>${modelBadges(r.models)}</td></tr>`
+  ).join('');
+
+  histBody.querySelectorAll('.date-link').forEach(a => {
+    a.addEventListener('click', () => loadDate(a.dataset.date));
+  });
+}
+
+document.getElementById('filter-model').addEventListener('change', renderHistory);
+document.getElementById('filter-from').addEventListener('change', renderHistory);
+document.getElementById('filter-to').addEventListener('change', renderHistory);
+
+async function loadDate(date) {
+  currentDateBlocks = await fetch('/api/date/' + date).then(r => r.json());
+
+  // Заповнити фільтр моделей для дати
+  const models = [...new Set(currentDateBlocks.map(b => b.model))];
+  const sel = document.getElementById('detail-filter-model');
+  sel.innerHTML = '<option value="">Всі</option>';
+  models.forEach(m => { const o = document.createElement('option'); o.value = m; o.textContent = m; sel.appendChild(o); });
+
+  document.getElementById('detail-title').textContent = formatDate(date);
+  renderDateBlocks();
+  showPanel('detail');
+}
+
+function renderDateBlocks() {
+  const modelFilter = document.getElementById('detail-filter-model').value;
+  let blocks = currentDateBlocks;
+  if (modelFilter) blocks = blocks.filter(b => b.model === modelFilter);
+
+  document.getElementById('detail-count').textContent = `${blocks.length} думок`;
+
+  detailBl.innerHTML = blocks.map(b => {
+    const time = new Date(b.timestamp).toLocaleTimeString('uk-UA');
+    return `<div class="block"><div class="meta"><span>${time}</span><span class="model">${esc(b.model)}</span><span>${esc(b.session.slice(0,8))}</span></div><div class="text">${esc(b.thinking)}</div></div>`;
+  }).join('');
+}
+
+document.getElementById('detail-filter-model').addEventListener('change', renderDateBlocks);
+document.getElementById('back-btn').addEventListener('click', () => showPanel('history'));
+
+// --- Data tab ---
+let allArchiveData = [];
+
+async function loadData() {
+  const [stats, data] = await Promise.all([
+    fetch('/api/stats').then(r => r.json()),
+    fetch('/api/archive').then(r => r.json()),
+  ]);
+  allArchiveData = data;
+
+  document.getElementById('data-info').textContent =
+    `Архів: ${data.length} записів · Файл: data/thinking-archive.json`;
+
+  // Фільтр моделей
+  const models = [...new Set(data.map(b => b.model))].sort();
+  const sel = document.getElementById('data-filter-model');
+  const cur = sel.value;
+  sel.innerHTML = '<option value="">Всі</option>';
+  models.forEach(m => { const o = document.createElement('option'); o.value = m; o.textContent = m; sel.appendChild(o); });
+  sel.value = cur;
+
+  renderData();
+}
+
+function renderData() {
+  const modelF = document.getElementById('data-filter-model').value;
+  const fromF = document.getElementById('data-filter-from').value;
+  const toF = document.getElementById('data-filter-to').value;
+  const searchF = document.getElementById('data-filter-search').value.toLowerCase();
+
+  let filtered = allArchiveData;
+  if (modelF) filtered = filtered.filter(b => b.model === modelF);
+  if (fromF) filtered = filtered.filter(b => b.date >= fromF);
+  if (toF) filtered = filtered.filter(b => b.date <= toF);
+  if (searchF) filtered = filtered.filter(b => b.thinking.toLowerCase().includes(searchF));
+
+  document.getElementById('data-filter-count').textContent = `${filtered.length} із ${allArchiveData.length}`;
+
+  // Показати останні 500 (для швидкості)
+  const show = filtered.slice(-500).reverse();
+  document.getElementById('data-body').innerHTML = show.map((b, i) => {
+    const time = new Date(b.timestamp).toLocaleTimeString('uk-UA');
+    const preview = b.thinking.length > 200 ? b.thinking.slice(0, 200) + '...' : b.thinking;
+    return `<tr><td>${filtered.length - i}</td><td class="td-date">${b.date}</td><td>${time}</td><td class="td-model">${esc(b.model)}</td><td>${esc(b.session.slice(0,8))}</td><td>${esc(preview)}</td></tr>`;
+  }).join('');
+}
+
+['data-filter-model','data-filter-from','data-filter-to'].forEach(id => {
+  document.getElementById(id).addEventListener('change', renderData);
+});
+document.getElementById('data-filter-search').addEventListener('input', renderData);
+
+// Завантажити JSON як файл
+document.getElementById('btn-download').addEventListener('click', async () => {
+  const data = await fetch('/api/archive').then(r => r.json());
+  const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `thinking-archive-${new Date().toISOString().slice(0,10)}.json`;
+  a.click();
+});
+
+// Перебудувати архів
+document.getElementById('btn-rebuild').addEventListener('click', async () => {
+  document.getElementById('data-info').textContent = 'Перебудовую...';
+  const res = await fetch('/api/rebuild').then(r => r.json());
+  document.getElementById('data-info').textContent = `Перебудовано: ${res.total} записів`;
+  loadData();
+});
+
+// --- Utils ---
+function esc(s) { const d = document.createElement('div'); d.textContent = s; return d.innerHTML; }
+function formatDate(d) {
+  const [y,m,day] = d.split('-');
+  const days = ['Нд','Пн','Вт','Ср','Чт','Пт','Сб'];
+  const dt = new Date(d + 'T00:00:00');
+  return `${day}.${m}.${y} (${days[dt.getDay()]})`;
+}
+function modelBadges(models) {
+  return models.split(', ').map(m => {
+    let cls = 'other';
+    if (m.includes('4-6')) cls = 'opus-4-6';
+    else if (m.includes('4-7')) cls = 'opus-4-7';
+    else if (m.includes('haiku')) cls = 'haiku';
+    return `<span class="model-badge ${cls}">${esc(m)}</span>`;
+  }).join('');
+}
+</script>
+</body>
+</html>
