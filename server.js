@@ -174,7 +174,11 @@ function getLatestSession() {
 // --- HTTP сервер ---
 const server = http.createServer((req, res) => {
   const url = new URL(req.url, `http://localhost:${PORT}`);
-  res.setHeader('Access-Control-Allow-Origin', '*');
+  // CORS: тільки локальні запити
+  const origin = req.headers.origin || '';
+  if (origin === `http://localhost:${PORT}` || origin === `http://127.0.0.1:${PORT}` || !origin) {
+    res.setHeader('Access-Control-Allow-Origin', origin || `http://localhost:${PORT}`);
+  }
 
   // Новий: /health для швидкої перевірки
   if (url.pathname === '/health') {
@@ -238,9 +242,13 @@ const server = http.createServer((req, res) => {
     return res.end(JSON.stringify(blocks.slice(-20)));
   }
 
-  // Статичні файли
+  // Статичні файли (з захистом від path traversal)
+  const safePath = path.normalize(url.pathname).replace(/^(\.\.[\/\\])+/, '');
   const filePath = path.join(__dirname, 'public',
-    url.pathname === '/' ? 'index.html' : url.pathname);
+    url.pathname === '/' ? 'index.html' : safePath);
+  if (!filePath.startsWith(path.join(__dirname, 'public'))) {
+    res.writeHead(403); return res.end('403 Forbidden');
+  }
   fs.readFile(filePath, (err, data) => {
     if (err) { res.writeHead(404); return res.end('404'); }
     res.writeHead(200, { 'Content-Type': MIME[path.extname(filePath)] || 'text/html' });
@@ -249,7 +257,13 @@ const server = http.createServer((req, res) => {
 });
 
 // --- WebSocket ---
-const wss = new WebSocket.Server({ server });
+const wss = new WebSocket.Server({
+  server,
+  verifyClient: ({ origin }) => {
+    if (!origin) return true; // не-браузерні клієнти
+    return origin === `http://localhost:${PORT}` || origin === `http://127.0.0.1:${PORT}`;
+  },
+});
 
 // FIX: per-session counter замість глобального
 const lastBlockCounts = new Map();
@@ -314,7 +328,7 @@ setInterval(broadcastNewThinking, 3000);
 loadArchive();
 buildArchive();
 
-server.listen(PORT, '0.0.0.0', () => {
+server.listen(PORT, '127.0.0.1', () => {
   console.log(`\n[v2] Thinking Reader (v2) запущено!`);
   console.log(`[v2] Архів: ${archive.length} думок`);
   console.log(`[v2] → http://localhost:${PORT}`);
