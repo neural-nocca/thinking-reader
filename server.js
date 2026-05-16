@@ -21,7 +21,8 @@ const MIME = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript
 const ARCHIVE_PATH = path.join(__dirname, 'data', 'thinking-archive.json');
 
 // Директорії з JSONL-файлами Claude Code
-const WSL_USER = process.env.WSL_USER || '';
+// #9: Sanitize WSL_USER — дозволяємо тільки безпечні символи (літери, цифри, -, _)
+const WSL_USER = (process.env.WSL_USER || '').replace(/[^a-zA-Z0-9_-]/g, '');
 const SCAN_DIRS = [
   path.join(process.env.USERPROFILE || process.env.HOME, '.claude', 'projects'),
   `\\\\wsl.localhost\\Ubuntu\\home\\${WSL_USER}\\.claude\\projects`,
@@ -55,7 +56,18 @@ function saveArchive() {
 }
 
 // --- Парсинг JSONL ---
+// #5: Кеш результатів парсингу по mtime (уникнення повторного sync I/O)
+const parseCache = new Map(); // filePath → { mtime, results }
+
 function parseThinkingFromFile(filePath) {
+  try {
+    const stat = fs.statSync(filePath);
+    const cached = parseCache.get(filePath);
+    if (cached && cached.mtime === stat.mtimeMs) {
+      return cached.results;
+    }
+  } catch { return []; }
+
   const results = [];
   try {
     const lines = fs.readFileSync(filePath, 'utf-8').split('\n');
@@ -90,6 +102,12 @@ function parseThinkingFromFile(filePath) {
       } catch {}
     }
   } catch {}
+
+  try {
+    const stat = fs.statSync(filePath);
+    parseCache.set(filePath, { mtime: stat.mtimeMs, results });
+  } catch {}
+
   return results;
 }
 
@@ -171,9 +189,25 @@ function getLatestSession() {
   return sessions[0];
 }
 
+// --- Allowed hosts (для захисту від DNS Rebinding) ---
+const ALLOWED_HOSTS = [`localhost:${PORT}`, `127.0.0.1:${PORT}`];
+
 // --- HTTP сервер ---
 const server = http.createServer((req, res) => {
   const url = new URL(req.url, `http://localhost:${PORT}`);
+
+  // #1: DNS Rebinding protection — перевіряємо Host header ДО маршрутизації
+  const host = (req.headers.host || '').toLowerCase();
+  if (!ALLOWED_HOSTS.includes(host)) {
+    res.writeHead(403);
+    return res.end('403 Forbidden: invalid host');
+  }
+
+  // #8: Security headers
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'DENY');
+  res.setHeader('Content-Security-Policy', "default-src 'self'; connect-src 'self' ws://localhost:* ws://127.0.0.1:*; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'");
+
   // CORS: тільки локальні запити
   const origin = req.headers.origin || '';
   if (origin === `http://localhost:${PORT}` || origin === `http://127.0.0.1:${PORT}` || !origin) {
@@ -226,7 +260,16 @@ const server = http.createServer((req, res) => {
     res.writeHead(200, { 'Content-Type': 'application/json' });
     return res.end(JSON.stringify(archive));
   }
+  // #2: CSRF protection — rebuild тільки через POST + кастомний заголовок
   if (url.pathname === '/api/rebuild') {
+    if (req.method !== 'POST') {
+      res.writeHead(405, { 'Content-Type': 'application/json' });
+      return res.end(JSON.stringify({ error: 'Method not allowed. Use POST.' }));
+    }
+    if (!req.headers['x-requested-with']) {
+      res.writeHead(403, { 'Content-Type': 'application/json' });
+      return res.end(JSON.stringify({ error: 'Missing X-Requested-With header' }));
+    }
     buildArchive();
     res.writeHead(200, { 'Content-Type': 'application/json' });
     return res.end(JSON.stringify({ status: 'ok', total: archive.length }));
@@ -243,25 +286,32 @@ const server = http.createServer((req, res) => {
   }
 
   // Статичні файли (з захистом від path traversal)
+  // #4: використовуємо path.sep для правильної containment-перевірки
+  const publicRoot = path.join(__dirname, 'public') + path.sep;
   const safePath = path.normalize(url.pathname).replace(/^(\.\.[\/\\])+/, '');
   const filePath = path.join(__dirname, 'public',
     url.pathname === '/' ? 'index.html' : safePath);
-  if (!filePath.startsWith(path.join(__dirname, 'public'))) {
+  if (!filePath.startsWith(publicRoot) && filePath !== publicRoot.slice(0, -1)) {
     res.writeHead(403); return res.end('403 Forbidden');
   }
   fs.readFile(filePath, (err, data) => {
     if (err) { res.writeHead(404); return res.end('404'); }
-    res.writeHead(200, { 'Content-Type': MIME[path.extname(filePath)] || 'text/html' });
+    // #7: fallback MIME = octet-stream замість text/html
+    res.writeHead(200, { 'Content-Type': MIME[path.extname(filePath)] || 'application/octet-stream' });
     res.end(data);
   });
 });
 
 // --- WebSocket ---
+// #3: WebSocket — дозволяємо тільки локальні origins + перевіряємо Host
 const wss = new WebSocket.Server({
   server,
-  verifyClient: ({ origin }) => {
-    if (!origin) return true; // не-браузерні клієнти
-    return origin === `http://localhost:${PORT}` || origin === `http://127.0.0.1:${PORT}`;
+  verifyClient: ({ req }) => {
+    const wsHost = (req.headers.host || '').toLowerCase();
+    if (!ALLOWED_HOSTS.includes(wsHost)) return false;
+    const wsOrigin = req.headers.origin || '';
+    if (!wsOrigin) return false; // #3: блокуємо без origin (локальні процеси/malware)
+    return wsOrigin === `http://localhost:${PORT}` || wsOrigin === `http://127.0.0.1:${PORT}`;
   },
 });
 
