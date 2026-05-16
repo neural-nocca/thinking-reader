@@ -232,7 +232,7 @@ function renderHistory() {
   document.getElementById('filter-count').textContent = `${totalBlocks} думок за ${filtered.length} днів`;
 
   histBody.innerHTML = filtered.map(r =>
-    `<tr><td><span class="date-link" data-date="${r.date}">${formatDate(r.date)}</span></td><td class="count-col">${r.count}</td><td>${modelBadges(r.models)}</td></tr>`
+    `<tr><td><span class="date-link" data-date="${esc(r.date)}">${formatDate(r.date)}</span></td><td class="count-col">${r.count}</td><td>${modelBadges(r.models)}</td></tr>`
   ).join('');
 
   histBody.querySelectorAll('.date-link').forEach(a => {
@@ -317,7 +317,7 @@ function renderData() {
   document.getElementById('data-body').innerHTML = show.map((b, i) => {
     const time = new Date(b.timestamp).toLocaleTimeString('uk-UA');
     const preview = b.thinking.length > 200 ? b.thinking.slice(0, 200) + '...' : b.thinking;
-    return `<tr><td>${filtered.length - i}</td><td class="td-date">${b.date}</td><td>${time}</td><td class="td-model">${esc(b.model)}</td><td>${esc(b.session.slice(0,8))}</td><td>${esc(preview)}</td></tr>`;
+    return `<tr><td>${filtered.length - i}</td><td class="td-date">${esc(b.date)}</td><td>${time}</td><td class="td-model">${esc(b.model)}</td><td>${esc(b.session.slice(0,8))}</td><td>${esc(preview)}</td></tr>`;
   }).join('');
 }
 
@@ -336,10 +336,10 @@ document.getElementById('btn-download').addEventListener('click', async () => {
   a.click();
 });
 
-// Перебудувати архів
+// Перебудувати архів (POST + X-Requested-With для захисту від CSRF)
 document.getElementById('btn-rebuild').addEventListener('click', async () => {
   document.getElementById('data-info').textContent = 'Перебудовую...';
-  const res = await fetch('/api/rebuild').then(r => r.json());
+  const res = await fetch('/api/rebuild', { method: 'POST', headers: { 'X-Requested-With': 'ThinkingReader' } }).then(r => r.json());
   document.getElementById('data-info').textContent = `Перебудовано: ${res.total} записів`;
   loadData();
 });
